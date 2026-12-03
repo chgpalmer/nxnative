@@ -22993,6 +22993,16 @@ static void pm_mark_draw(__unsafe_unretained id en, NvProg *pr, MTLPrimitiveType
 static int pm_split_mode(void) { static int m = -1; if (m < 0) m = sw_mode("DM_NVN_POOL_MARK_SPLIT", 1); return m; }
 // Whether a probe frame's draw can be split: only the plain draw path (not task / mesh, emulated geometry or tessellation, wide lines, face-split, slice-merged or tile-feedback draws), and
 // only when running it twice repeats nothing but its read marks (no storage or image write, no transform feedback)
+// Only a draw whose marks change the depth it writes needs the split. On Apple GPUs a fragment function that stores to memory has its depth written after it runs, as the
+// position it interpolates (as if it wrote [[depth(any)]] = position.z), and that is 1 ULP above the rasterizer's depth at about 1% of pixels (measured on M3 Pro: never below,
+// never more): a later EQUAL test of the same geometry fails there. A fragment that tests early does not have that: pso_build takes fs->early_fn (dmsh_reflect.py pool_early_variant)
+// for one that never discards, and for one that may discard only when its depth is read-only; the alpha test, alpha-to-coverage and logic operations keep the plain entry.
+// A store in the vertex stage leaves the fragment's depth alone
+static int pm_depth_late(NvProg *pr) {
+    __unsafe_unretained NvShader *fs = pr->sh[1];
+    if (!fs || !fs->rf.pool || !S.ds.dt || !S.ds.dw) return 0;
+    return !fs->early_fn || fs->early_read_only || S.ms.a2c || fs->has_alpha || fs->u_alpha || fs->has_logic || fs->u_logic;
+}
 static int pm_split_ok(NvProg *pr) {
     return sw_on(pm_split_mode()) && !g_mtk.on && !g_geo_mesh.on && !g_wl.on && !g_fsp_pass && !g_geo_program && !g_sm_pass && !g_pso_lmap && !(g_fb_tseq == g_draw_seq && g_fb_tfn) &&
         !S.rast_discard && !S.tf_on && !ms_on() && !prog_swrites(pr);
@@ -23122,7 +23132,7 @@ static void draw_body(const p_draw *dw, const p_draw_idx *di) {
     int border = prog_border(pr);
     int early_read_only = pso_early_read_only(pr->sh[1]);
     int pool_rd = (pr->sh[0] && pr->sh[0]->rf.pool) || (pr->sh[1] && pr->sh[1]->rf.pool), pm_off = pool_rd && pool_mark_off();
-    int pm_split = pool_rd && !pm_off && pm_split_ok(pr);   // a probe frame: drawn with the steady frame's pipeline, its marks from a draw of their own (pm_mark_draw)
+    int pm_split = pool_rd && !pm_off && pm_depth_late(pr) && pm_split_ok(pr);   // a probe frame: drawn with the steady frame's pipeline, its marks from a draw of their own (pm_mark_draw)
     if (pm_split) pm_off = 1;
     g_pm_force = pm_split ? 1 : -1;
     uint8_t pso_flags = (uint8_t)((border != 0) | ((early_read_only != 0) << 1) | ((pm_off != 0) << 2));
