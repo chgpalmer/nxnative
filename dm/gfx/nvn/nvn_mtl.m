@@ -22968,19 +22968,24 @@ static void draw_issue(__unsafe_unretained id en, MTLPrimitiveType mp, int prim,
 // hidden surface removal"). That is slower, and it can be another picture: Ocarina of Time's Lens of Truth surfaces, each drawn twice from one mesh (two shader pairs, both reading a
 // texture pool, against one depth buffer), took a grid of dots or diagonal dashes in each probe frame, a flicker every 30th frame and every tu_tick probe (GitHub issue #2788). So in a probe frame a draw
 // that reads a texture pool takes the steady frame's pipeline (draw_body: pm_split, g_pm_force), and this second draw of the same geometry sets its marks: the marks compiled in, no
-// colour, depth or stencil write, no depth or stencil test (every fragment the draw rasterizes marks what it reads: never fewer marks than the draw's own pipeline would set) and no
+// colour, depth or stencil write, the draw's own depth test with equality added (below) and no
 // occlusion counting. Draws whose second run would repeat something else stay as before, marked in their own pipeline (pm_split_ok)
 static unsigned long long g_pm_split_draws, g_pm_split_skipped;
 static void pm_mark_draw(__unsafe_unretained id en, NvProg *pr, MTLPrimitiveType mp, int prim, const p_draw *dw, const p_draw_idx *di, uint64_t mdx, __unsafe_unretained id<MTLRenderPipelineState> ps) {
-    chmask_st cm = S.chmask; color_st co = S.color; ms_st ms = S.ms; ds_st ds = S.ds;
+    // The draw's own depth test with equality added (NVN NEVER 1, LESS 2, EQUAL 3, LEQUAL 4, GREATER 5, NOTEQUAL 6, GEQUAL 7, ALWAYS 8), read-only: it passes where the draw
+    // wrote (its own depth) and where it passed but discarded (the depth behind is still there), so the reads before a discard are marked too, and it fails only behind what was
+    // drawn before. A read-only test lets a fragment that may discard take its early entry (pso_early_read_only): hidden fragments are not shaded, only the draw's own area
+    static const uint8_t incl[9] = {8, 1, 4, 3, 4, 7, 8, 7, 8};
+    if (S.ds.df == 1) return;   // NEVER: nothing passed, nothing read
+    chmask_st cm = S.chmask; color_st co = S.color; ms_st ms = S.ms; ds_st ds = S.ds; int vn = g_vis_need;
     S.chmask.mask = 0; S.color.blend_en = 0; S.ms.a2c = 0;
+    S.ds.dw = 0; S.ds.st = 0; S.ds.df = incl[ds.df < 9 ? ds.df : 8];
+    g_vis_need = 0;   // not counted (visibility off below), so the early entry is not held back for the queries
     g_pm_force = 0; __unsafe_unretained id<MTLRenderPipelineState> mps = pso_get(pr, nil); int pull = g_pso_pull; g_pm_force = -1;
-    S.chmask = cm; S.color = co; S.ms = ms; PSO_DIRTY();
+    __unsafe_unretained id<MTLDepthStencilState> mds = mps && !pull ? dss_get(g_pass.hd, g_pass.hs) : nil;
+    S.chmask = cm; S.color = co; S.ms = ms; S.ds = ds; g_vis_need = vn; PSO_DIRTY(); g_dss_dirty = 1;
     if (!mps || pull) { if (!g_pm_split_skipped++) MLOG("pool read marks: no marking pipeline for vertex %s fragment %s (pulling or not built yet): this draw's reads are not marked in this probe frame",
                                                           pr->sh[0] ? pr->sh[0]->key : "-", pr->sh[1] ? pr->sh[1]->key : "-"); return; }
-    S.ds.dt = 0; S.ds.dw = 0; S.ds.st = 0;
-    __unsafe_unretained id<MTLDepthStencilState> mds = dss_get(g_pass.hd, g_pass.hs);
-    S.ds = ds; g_dss_dirty = 1;
     int vis = g_enc_vis;
     if (vis) enc_r_visibility(en, MTLVisibilityResultModeDisabled, 0);
     enc_r_pso(en, mps); enc_r_dss(en, mds);
