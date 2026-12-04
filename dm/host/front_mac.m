@@ -404,6 +404,8 @@ static int cp_poll(void);
 // With DM_PAD_MERGE=1 every controller is player 1, as before (the last one moved wins; when the last one goes away its buttons and sticks are released)
 static pad_slots g_slots;
 static GCController *g_held[DM_PLAYERS];   // the controller of each slot, kept alive while it holds it (the slot table keys on its pointer)
+static const char *pad_player_name(int p) { return g_merge || p < 0 || p >= DM_PLAYERS || !g_slots.owner[p] ? NULL : g_slots.last[p]; }   // keyboard_mac.h kb_pad_sync
+static void pads_players(void) { dm_pad_players(pad_slot_mask(&g_slots)); kb_pad_sync(); }   // the players changed: the game told, and each player's controller map set
 static pad_map g_padmap;   // DM_PAD_MAP (input_map.h): what each button sends, applied to every full-controller path in pad_set
 // A controller's state for player p (GameController, raw HID, USB GIP/XUSB, Switch 2 BLE, or HID Joy-Con merged path):
 // a pressed button or a stick past 15% hides the pointer (cursor_hide_for_input), a resting stick's drift does not
@@ -509,7 +511,7 @@ static int pad_join(const void *owner, const char *name) {
     int p = g_press_to_join ? pad_slot_take_lowest(&g_slots, owner, name) : pad_slot_take(&g_slots, owner, name); char nb[16];
     if (p < 0) { LOG("controller '%s': a button pressed, but all %d players are taken", name, DM_PLAYERS); return -1; }
     npad_name(p, nb, sizeof nb); LOG("controller '%s': a button pressed: player %d (npad %s)", name, p + 1, nb);
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     return p;
 }
 // DM_PAD_MERGE: whether a controller still plays player 1 (gone: one just removed, not counted), a GameController one or a raw HID pad (pad_hid_mac.h)
@@ -574,7 +576,7 @@ static void pads_changed(GCController *gone) {
         pad_read(c.extendedGamepad);
     }
     hidpad_twins_take(gone);   // the pads of a model GameController lists fewer of, a player each
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     pads_motion_changed(gone);
     cp_poll();   // a controller came or went while the controller applet's prompt is up
 }
@@ -686,7 +688,7 @@ static void hidpad_attach(hid_pad *d) {
     int p = g_merge ? 0 : pad_slot_take(&g_slots, d, d->name); char nb[16];
     if (p < 0) { LOG("controller '%s' (HID) connected: all %d players are taken, not used", d->name, DM_PLAYERS); return; }
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (HID) connected: player %d (npad %s)", d->name, p + 1, nb);
-    if (!g_merge) dm_pad_players(pad_slot_mask(&g_slots));   // merged, every controller is player 1, as pads_changed has it
+    if (!g_merge) pads_players();   // merged, every controller is player 1, as pads_changed has it
     hidpad_read(d);
 }
 static void hidpad_motion(hid_pad *d, const float acc[3], const float rot[3], uint64_t ns) {
@@ -707,7 +709,7 @@ static void hidpad_detach(hid_pad *d) {   // d is already off g_hidpads
     if (d->sink) { d->sink = 0; dm_haptics_apple_set_sink(p, NULL); }
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (HID) disconnected: player %d (npad %s) is free", d->name, p + 1, nb);
     dm_pad_set_player(p, 0, 0, 0, 0, 0);   // nothing stays pressed
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     cp_poll();   // one controller fewer to wait for, or one player fewer
 }
 // Wired Xbox One (GIP) and Xbox 360 (XUSB) pads over USB that macOS has no driver for (pad_gip_mac.h): a player from its connection, as a GameController controller (a GIP/XUSB
@@ -726,7 +728,7 @@ static void gippad_attach(gip_pad *d) {
     int p = g_merge ? 0 : pad_slot_take(&g_slots, d, d->name); char nb[16];
     if (p < 0) { LOG("controller '%s' (USB) connected: all %d players are taken, not used", d->name, DM_PLAYERS); return; }
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (USB) connected: player %d (npad %s)", d->name, p + 1, nb);
-    if (!g_merge) dm_pad_players(pad_slot_mask(&g_slots));
+    if (!g_merge) pads_players();
     cp_poll();   // one controller fewer to wait for
 }
 static void gippad_detach(gip_pad *d) {   // d is already off g_gippads
@@ -738,7 +740,7 @@ static void gippad_detach(gip_pad *d) {   // d is already off g_gippads
     int p = pad_slot_free(&g_slots, d); char nb[16]; if (p < 0) { cp_poll(); return; }   // one that had not joined: one fewer waiting
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (USB) disconnected: player %d (npad %s) is free", d->name, p + 1, nb);
     dm_pad_set_player(p, 0, 0, 0, 0, 0);   // nothing stays pressed
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     cp_poll();   // one player fewer
 }
 // Switch 2 controllers over Bluetooth LE (pad_switch2_apple.h): a pad is a player's controller, as a GameController one or a raw HID pad
@@ -771,7 +773,7 @@ static int s2pad_attach(s2_pad *d) {   // 1: kept (a player, or waiting for its 
     int p = g_merge ? 0 : pad_slot_take(&g_slots, d, d->name); char nb[16];
     if (p < 0) { LOG("controller '%s' (Bluetooth) connected: all %d players are taken, not used", d->name, DM_PLAYERS); return 0; }
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (Bluetooth) connected: player %d (npad %s)", d->name, p + 1, nb);
-    if (!g_merge) { dm_pad_players(pad_slot_mask(&g_slots)); dm_haptics_apple_set_sink(p, dm_switch2_rumble); }   // its rumble goes over Bluetooth, not to a Core Haptics engine
+    if (!g_merge) { pads_players(); dm_haptics_apple_set_sink(p, dm_switch2_rumble); }   // its rumble goes over Bluetooth, not to a Core Haptics engine
     cp_poll();   // one controller fewer to wait for
     return 1;
 }
@@ -787,7 +789,7 @@ static void s2pad_detach(s2_pad *d) {   // d is already off g_s2pads
     dm_haptics_apple_set_sink(p, NULL);
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (Bluetooth) disconnected: player %d (npad %s) is free", d->name, p + 1, nb);
     dm_pad_set_player(p, 0, 0, 0, 0, 0);
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     cp_poll();   // one player fewer
 }
 // Original Joy-Cons read from their HID reports (pad_jc1_mac.h): a pad is one Joy-Con or a left and a right one, a player from its first button press as a raw HID pad
@@ -824,7 +826,7 @@ static void jc1pad_detach(jc1_pad *d) {   // d is already off g_jc1_pads
     dm_haptics_apple_set_sink(p, NULL);
     npad_name(p, nb, sizeof nb); LOG("controller '%s' (HID) disconnected: player %d (npad %s) is free", d->name, p + 1, nb);
     dm_pad_set_player(p, 0, 0, 0, 0, 0);
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     cp_poll();   // one player fewer
 }
 static void jc1_models_changed(void) { pads_changed(nil); }
@@ -1003,12 +1005,12 @@ static int kbd_slot_join(const void *owner, const char *name) {
     int p = pad_slot_take_lowest(&g_slots, owner, name); char nb[16];
     if (p < 0) { LOG("keyboard '%s': a key pressed, but all %d players are taken", name, DM_PLAYERS); return -1; }
     npad_name(p, nb, sizeof nb); LOG("keyboard '%s': a key pressed: player %d (npad %s)", name, p + 1, nb);
-    dm_pad_players(pad_slot_mask(&g_slots));
+    pads_players();
     return p;
 }
 static void kbd_slot_leave(const void *owner, int p) {
     if (p < 0) return;
-    pad_slot_free(&g_slots, owner); dm_pad_players(pad_slot_mask(&g_slots));
+    pad_slot_free(&g_slots, owner); pads_players();
     dm_kbd_set_player(p, 0, 0, 0, 0, 0);
 }
 static int kbd_can_input(void) { return g_in.kbd_on; }

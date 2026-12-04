@@ -85,7 +85,7 @@ int main(void) {
     CHECK(input_map_valid("A=", 0) && input_map_valid("A=none", 0), "keymap: A= and A=none both leave A with no key");
     CHECK(!input_map_valid("A=LUp", 1) && !input_map_valid("Shake=B", 1) && !input_map_valid("SL=A", 1) && !input_map_valid("A=SR", 1) && !input_map_valid("A=Q", 1) && !input_map_valid("A=40", 1), "pad map: sticks, rail buttons, Shake, unknown names and key codes invalid");
     CHECK(input_map_valid("A=B", 0) && !input_map_valid("A=40", 1) && !input_map_valid("A=40,B=38", 1), "DM_KEYMAP's A=B is A on the B key; DM_PAD_MAP takes no key codes");
-    CHECK(input_map_valid("A=space RUP=shift+up DUP=1 P2.A=pad:b MOUSERSTICKSPEED=2", 0) && input_map_valid("RUP=mouse:up,up", 0), "the controller mapping's full form");
+    CHECK(input_map_valid("A=space RUP=shift+up DUP=1 pro-controller.A=pad:b MOUSERSTICKSPEED=2", 0) && input_map_valid("RUP=mouse:up,up", 0), "the controller mapping's full form");
     CHECK(!input_map_valid("", 0) && !input_map_valid("", 1) && !input_map_valid(NULL, 0) && !input_map_valid(NULL, 1), "empty and NULL invalid");
     CHECK(!input_map_valid(",", 0) && !input_map_valid("A=40,,B=38", 0) && !input_map_valid(",A=40", 0), "empty entries invalid");
 

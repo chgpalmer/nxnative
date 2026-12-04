@@ -1,7 +1,7 @@
 // The Mac keyboard and mouse as player 1's controller (DM_KBD_PLAYER=separate: a player of their own, joined at the first key the game takes; each: kbd_hid_mac.h reads every
 // keyboard as a player of its own, and the mouse stays player 1's), and the controllers' remap, through the controls (input_map.h: DM_KEYMAP over the default, the settings window's saved
 // choice), their in-game panel (keymap_panel_mac.h) and mouse movement (mouselook_mac.h: its directions on the sticks, the motion controls or buttons, once a click captures
-// the pointer); each player's controller inputs go to the host as that player's controllers' remap (kb_pad_sync). Included by front_mac.m after the
+// the pointer); each player's controller inputs go to the host through the map of the controller that player is (kb_pad_sync). Included by front_mac.m after the
 // controller applet's prompt state (g_cp): its key monitor hands every key of the game window that is no menu shortcut to kb_key; kb_start (after pads_start) reads DM_KEYMAP,
 // adds Window › Controller Mapping… (⌘⇧K) and watches what that monitor does not: the Shift, Control and Option keys, which macOS reports as flagsChanged, not as key downs and ups,
 // and the mouse; keys_release lets go of everything the keyboard and mouse hold, and of a captured pointer, wherever front_mac.m lets its input go (focus lost, the
@@ -21,11 +21,13 @@ static void kb_on_key(unsigned short c, int down, int mods);
 static int kb_mods(NSEventModifierFlags f) {   // an event's Shift, Control and Option as km_key's mods
     return (f & NSEventModifierFlagShift ? KM_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? KM_MOD_CTRL : 0) | (f & NSEventModifierFlagOption ? KM_MOD_OPT : 0);
 }
+static const char *pad_player_name(int p);   // front_mac.m: the name of the controller that is player p, NULL for none (or every controller player 1's, DM_PAD_MERGE)
 static int kp_click(NSEvent *e);   // keymap_panel_mac.h: what a mouse press is while the panel waits for a key (then it is that input, not the game's)
 #include "mouselook_mac.h"      // the two use the map, the state, kb_push and kb_on_key; the panel lets the pointer go (ml_release)
 #include "keymap_panel_mac.h"
-// The map's controller inputs to the host (hle_hid.c dm_pad_map_set): each player's controllers' remap, at the start and after each change in the panel
-static void kb_pad_sync(void) { for (int p = 0; p < KM_PLAYERS && p < DM_PLAYERS; p++) dm_pad_map_set(p, g_km.pads[p]); }
+// The map's controller inputs to the host (hle_hid.c dm_pad_map_set): each player's, the map of the controller that is that player (its own, else the default), at the
+// start, after each change in the panel and whenever the players change (front_mac.m pads_players)
+static void kb_pad_sync(void) { for (int p = 0; p < DM_PLAYERS; p++) dm_pad_map_set(p, g_km.pads[km_pad_find(&g_km, pad_player_name(p))]); }
 static void keys_release(void) { ml_release(); kp_forget(); km_release_all(&g_ks); kb_push(); kbd_hid_release(); }
 static void kb_map_changed(void) { keys_release(); kb_pad_sync(); }   // the panel changed the map: no key stays down under its old target, the controllers follow
 
