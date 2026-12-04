@@ -9,7 +9,7 @@
 // ignores them) and, for any unset setting, launcher.json's tested default.
 // DM_KEYMAP and DM_PAD_MAP are saved choices too (launcher.DM_KEYMAP, launcher.DM_PAD_MAP) but have no launcher.json rows: each is checked with the host's own parser on every
 // launch (with or without the window), any value the host would not take whole is ignored, and DM_SAVED_CHOICES=0 skips both: DM_PAD_MAP by saved_controls() (input_map.h),
-// DM_KEYMAP by saved_keymap() (keymap.h, which also takes input_map.h's form).
+// DM_KEYMAP by saved_keymap() (input_map.h, which also takes input_map.h's form).
 // So the order is: the launch environment, the player's env.txt, the bundle's, saved choices, launcher.json's tested defaults, then the host's fallbacks (docs/frontends.md, Saved choices).
 // Before the host starts, dm_mac_launcher runs in this process and puts the resolved settings into the environment while keeping what the launch environment and env files set
 // (DM_ENV_LAUNCH_KEYS, DM_ENV_FILE_KEYS). DM_LAUNCHER=0 or --no-launcher (open <app> --args --no-launcher) starts the game without the window, applying the same resolved saved choices and
@@ -32,7 +32,7 @@
 #include "input_map.h"
 #include "romfs_image.h"
 #include "save_sync.h"
-#include "keymap.h"
+#include "input_map.h"
 #include "session_events.h"
 
 extern char **environ;
@@ -130,7 +130,7 @@ static void saved_controls(void) {
     const char *off = getenv("DM_SAVED_CHOICES");
     if (off && !strcmp(off, "0")) { fprintf(stderr, "launcher: saved controls ignored (DM_SAVED_CHOICES=0)\n"); return; }
     CFPreferencesAppSynchronize(domain);
-    saved_control(domain, "DM_PAD_MAP", 1);   // launcher.DM_KEYMAP is saved_keymap's: keymap.h takes this form and the Controller mapping's fuller one
+    saved_control(domain, "DM_PAD_MAP", 1);   // launcher.DM_KEYMAP is saved_keymap's: input_map.h takes this form and the Controller mapping's fuller one
 }
 
 // Local account (LauncherUsers.swift AccountUserRow, account.user in the app's preferences): selects DM_USER (1..8) for
@@ -212,7 +212,7 @@ static void lan_at_launch(void) {
     dm_lan_request_access();
 }
 
-// The controller mapping: a saved choice as the others (launcher.DM_KEYMAP in the app's preferences, keymap.h's full form, written by the settings window's Controller mapping and the
+// The controller mapping: a saved choice as the others (launcher.DM_KEYMAP in the app's preferences, input_map.h's full form, written by the settings window's Controller mapping and the
 // in-game Controller Mapping panel), in the same order and with DM_SAVED_CHOICES=0. It has no launcher.json row, so DMSettings cannot check it: the host's own parser does, and a value
 // it would not take whole is ignored. Read whether or not the settings window ran, since the window applies only launcher.json's settings
 static void saved_keymap(void) {
